@@ -8,6 +8,7 @@ import { AppService } from './app.service';
 import { UsersModule } from './users/users.module';
 import { User } from './users/entities/user.entity';
 import { Transaction } from './transactions/entities/transaction.entity';
+import { PlaidItem } from './plaid/entities/plaid-item.entity';
 import { TransactionsModule } from './transactions/transactions.module';
 import { PlaidModule } from './plaid/plaid.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
@@ -30,7 +31,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
         username: configService.get<string>('DB_USERNAME'),
         password: configService.get<string>('DB_PASSWORD'),
         database: configService.get<string>('DB_DATABASE'),
-        entities: [User, Transaction], // Auto-detects entities
+        entities: [User, Transaction, PlaidItem], // Auto-detects entities
         synchronize: true, // BE CAREFUL: Automatically creates DB schema. Good for dev, but use migrations for production.
       }),
     }),

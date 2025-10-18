@@ -1,6 +1,7 @@
 import { Controller, Post, Body, Logger, HttpCode, HttpStatus } from '@nestjs/common';
 import { TransactionsService } from '../transactions/transactions.service';
 import { PlaidService } from '../plaid/plaid.service';
+import { PlaidItemService } from '../plaid/plaid-item.service';
 
 interface PlaidWebhookPayload {
   webhook_type: string;
@@ -24,6 +25,7 @@ export class WebhooksController {
   constructor(
     private readonly transactionsService: TransactionsService,
     private readonly plaidService: PlaidService,
+    private readonly plaidItemService: PlaidItemService,
   ) {}
 
   @Post('plaid')
@@ -51,21 +53,58 @@ export class WebhooksController {
   }
 
   private async handleTransactionsWebhook(payload: PlaidWebhookPayload) {
-    const { webhook_code, item_id, new_transactions } = payload;
+    const { webhook_code, item_id, new_transactions, removed_transactions, modified_transactions } = payload;
 
     this.logger.log(`Transaction webhook received: ${webhook_code} for item ${item_id}`);
 
-    // For real-time transaction detection, we focus on new transactions
-    if (new_transactions && new_transactions > 0) {
-      this.logger.log(`New transactions detected: ${new_transactions} transactions for item ${item_id}`);
-      
-      // TODO: In a real implementation, you would:
-      // 1. Get the access token for this item_id from your database
-      // 2. Call Plaid's /transactions/sync endpoint to get the new transactions
-      // 3. Process and store the new transactions
-      
-      // For now, we just log the detection
-      this.logger.log(`Would sync ${new_transactions} new transactions for item ${item_id}`);
+    try {
+      // Get the Plaid item to find the user and access token
+      const plaidItem = await this.plaidItemService.findByItemId(item_id);
+      if (!plaidItem) {
+        this.logger.warn(`No Plaid item found for item_id: ${item_id}`);
+        return;
+      }
+
+      // Handle new transactions
+      if (new_transactions && new_transactions > 0) {
+        this.logger.log(`New transactions detected: ${new_transactions} transactions for item ${item_id}`);
+        
+        // Sync new transactions from Plaid
+        const result = await this.transactionsService.syncTransactionsFromPlaid(
+          plaidItem.userId,
+          plaidItem.accessToken
+        );
+        
+        this.logger.log(`Synced ${result.synced} new transactions for user ${plaidItem.userId}`);
+      }
+
+      // Handle removed transactions
+      if (removed_transactions && removed_transactions.length > 0) {
+        this.logger.log(`Removed transactions detected: ${removed_transactions.length} transactions for item ${item_id}`);
+        
+        // Remove transactions from database
+        for (const transactionId of removed_transactions) {
+          const transaction = await this.transactionsService.findByPlaidTransactionId(transactionId, plaidItem.userId);
+          if (transaction) {
+            await this.transactionsService.remove(transaction.transactionId, plaidItem.userId);
+            this.logger.log(`Removed transaction ${transactionId} for user ${plaidItem.userId}`);
+          }
+        }
+      }
+
+      // Handle modified transactions
+      if (modified_transactions && modified_transactions.length > 0) {
+        this.logger.log(`Modified transactions detected: ${modified_transactions.length} transactions for item ${item_id}`);
+        
+        // For modified transactions, we need to fetch the updated data from Plaid
+        // This would require implementing a method to get specific transactions by ID
+        // For now, we'll log the detection
+        this.logger.log(`Would update ${modified_transactions.length} modified transactions for user ${plaidItem.userId}`);
+      }
+
+    } catch (error) {
+      this.logger.error(`Error processing transaction webhook for item ${item_id}:`, error);
+      throw error;
     }
   }
 
